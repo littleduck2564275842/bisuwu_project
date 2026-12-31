@@ -9,9 +9,9 @@
   <!-- 导入页面的基本样式 -->
   <link rel="stylesheet" href="./css/search.css" />
   <!-- 导入 jQuery -->
-  <script src="../../../lib/jquery.js"></script>
+  <script src="./lib/jquery.js"></script>
   <!-- 导入模板引擎 -->
-  <script src="../../../lib/template-web.js"></script>
+  <script src="./lib/template-web.js"></script>
 </head>
 
 <body>
@@ -21,28 +21,45 @@
 
     <div class="box">
       <!-- tab 栏 -->
-      <div class="tabs">
-        <div class="tab-active">宝贝</div>
-        <div>店铺</div>
+      <div class="tabs" role="tablist" aria-label="搜索类型">
+        <button type="button" role="tab" class="tab-active" aria-selected="true" tabindex="0">宝贝</button>
+        <button type="button" role="tab" aria-selected="false" tabindex="-1">店铺</button>
       </div>
       <!-- 搜索区域（搜索框和搜索按钮） -->
       <div class="search-box">
-        <input type="text" class="ipt" placeholder="请输入要搜索的内容" /><button class="btnSearch">
+        <input
+          type="text"
+          class="ipt"
+          placeholder="请输入要搜索的内容"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded="false"
+          aria-controls="suggest-list"
+          aria-activedescendant=""
+          aria-label="搜索内容"
+          autocomplete="off"
+        /><button type="button" class="btnSearch">
           搜索
         </button>
       </div>
       <!-- 搜索建议列表 -->
-      <div class="suggest-list" style="border: 1px solid #ccc; display: none !important;">
+      <div id="suggest-list" class="suggest-list" role="listbox" aria-label="搜索建议" style="border: 1px solid #ccc; display: none;">
 
       </div>
+      <!-- 状态播报区域 -->
+      <div id="search-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
 
       <!-- 模板结构 -->
       <script type="text/html" id="tpl-suggestList">
         {{each result}}
         <!-- 搜索建议项 -->
-        <div class="suggest-item" style="line-height: 30px; padding-left: 5px; cursor: pointer;">
-          {{$value[0]}}
-        </div>
+        <div
+          id="suggest-item-{{$index}}"
+          class="suggest-item"
+          role="option"
+          aria-selected="false"
+          style="line-height: 30px; padding-left: 5px; cursor: pointer;"
+        >{{$value[0]}}</div>
         {{/each}}
       </script>
     </div>
@@ -52,47 +69,217 @@
     var huancun = {}
     //定义延时器的id
     var timer = null
-    //定义防抖的函数
-    function debounceSearch(kw){
-      timer = setTimeout(function(){
-        getSuggestList(kw)
-      },300)
+    //当前高亮的搜索建议索引
+    var activeIndex = -1
+
+    var $tabs = $('.tabs > [role="tab"]')
+    var $ipt = $('.ipt')
+    var $suggestList = $('#suggest-list')
+    var $status = $('#search-status')
+
+    function announceStatus(message) {
+      $status.text(message)
     }
+
+    function activateTab($targetTab, shouldFocus) {
+      $tabs.each(function () {
+        var $tab = $(this)
+        var isSelected = $tab.is($targetTab)
+        $tab
+          .toggleClass('tab-active', isSelected)
+          .attr({
+            'aria-selected': isSelected ? 'true' : 'false',
+            tabindex: isSelected ? '0' : '-1'
+          })
+      })
+      if (shouldFocus) {
+        $targetTab.trigger('focus')
+      }
+      announceStatus('已切换到' + $targetTab.text().trim() + '搜索')
+    }
+
+    $tabs.on('click', function () {
+      activateTab($(this), true)
+    })
+
+    $tabs.on('keydown', function (e) {
+      var currentIndex = $tabs.index(this)
+      var nextIndex = -1
+      if (e.key === 'ArrowRight') {
+        nextIndex = (currentIndex + 1) % $tabs.length
+      } else if (e.key === 'ArrowLeft') {
+        nextIndex = (currentIndex - 1 + $tabs.length) % $tabs.length
+      } else if (e.key === 'Home') {
+        nextIndex = 0
+      } else if (e.key === 'End') {
+        nextIndex = $tabs.length - 1
+      }
+      if (nextIndex !== -1) {
+        e.preventDefault()
+        activateTab($tabs.eq(nextIndex), true)
+      }
+    })
+
+    function setActiveOption(index) {
+      var $items = $suggestList.find('[role="option"]')
+      $items.removeClass('suggest-item-active').attr('aria-selected', 'false')
+      if (index >= 0 && index < $items.length) {
+        activeIndex = index
+        var $activeItem = $items.eq(index)
+        $activeItem.addClass('suggest-item-active').attr('aria-selected', 'true')
+        $ipt.attr('aria-activedescendant', $activeItem.attr('id') || '')
+        if ($activeItem[0] && typeof $activeItem[0].scrollIntoView === 'function') {
+          $activeItem[0].scrollIntoView({ block: 'nearest' })
+        }
+      } else {
+        activeIndex = -1
+        $ipt.attr('aria-activedescendant', '')
+      }
+    }
+
+    function closeSuggestList(clearContent) {
+      activeIndex = -1
+      $ipt.attr({
+        'aria-expanded': 'false',
+        'aria-activedescendant': ''
+      })
+      if (clearContent) {
+        $suggestList.empty()
+      }
+      $suggestList.hide()
+    }
+
+    function selectSuggestion($item) {
+      if (!$item || !$item.length) return
+      var selectedText = $item.text().trim()
+      $ipt.val(selectedText)
+      closeSuggestList(true)
+      announceStatus('已选择搜索建议：' + selectedText)
+    }
+
+    //定义防抖的函数
+    function debounceSearch(kw) {
+      timer = setTimeout(function () {
+        getSuggestList(kw)
+      }, 300)
+    }
+
+    //为输入框绑定keydown事件处理建议列表键盘导航
+    $ipt.on('keydown', function (e) {
+      var $items = $suggestList.find('[role="option"]')
+      var isOpen = $suggestList.is(':visible') && $items.length > 0
+
+      if (e.key === 'ArrowDown') {
+        if ($items.length > 0) {
+          e.preventDefault()
+          if (!isOpen) {
+            $suggestList.show()
+            $ipt.attr('aria-expanded', 'true')
+            setActiveOption(0)
+          } else {
+            var nextDown = activeIndex < $items.length - 1 ? activeIndex + 1 : 0
+            setActiveOption(nextDown)
+          }
+        }
+      } else if (e.key === 'ArrowUp') {
+        if (isOpen) {
+          e.preventDefault()
+          var nextUp = activeIndex > 0 ? activeIndex - 1 : $items.length - 1
+          setActiveOption(nextUp)
+        }
+      } else if (e.key === 'Enter') {
+        if (isOpen && activeIndex >= 0) {
+          e.preventDefault()
+          selectSuggestion($items.eq(activeIndex))
+        }
+      } else if (e.key === 'Escape') {
+        if (isOpen) {
+          e.preventDefault()
+          closeSuggestList(false)
+        }
+      }
+    })
+
+    var ignoredKeyupKeys = {
+      ArrowDown: true,
+      ArrowUp: true,
+      ArrowLeft: true,
+      ArrowRight: true,
+      Enter: true,
+      Escape: true,
+      Tab: true,
+      Home: true,
+      End: true,
+      Shift: true,
+      Control: true,
+      Alt: true,
+      Meta: true
+    }
+
     //为输入框绑定keyup事件
-    $(".ipt").on("keyup", function () {
+    $ipt.on('keyup', function (e) {
+      if (ignoredKeyupKeys[e.key]) {
+        return
+      }
       clearTimeout(timer)
-      var keywords = $(".ipt").val().trim()
-      if (keywords.length <= 0) $(".suggest-list").empty().hide()
-      // getSuggestList(keywords)
+      var keywords = $ipt.val().trim()
+      if (keywords.length <= 0) {
+        closeSuggestList(true)
+        announceStatus('')
+        return
+      }
       //先判断缓存中是否有该数据
-      if(huancun[keywords]){
-        console.log(huancun[keywords]);
+      if (huancun[keywords]) {
         return renderSuggestList(huancun[keywords])
       }
       debounceSearch(keywords)
     })
 
+    $ipt.on('blur', function () {
+      closeSuggestList(false)
+    })
+
+    $suggestList.on('mousedown', '.suggest-item', function (e) {
+      e.preventDefault()
+    })
+
+    $suggestList.on('click', '.suggest-item', function () {
+      selectSuggestion($(this))
+      $ipt.trigger('focus')
+    })
+
     //建议列表
-    function getSuggestList (kw) {
+    function getSuggestList(kw) {
       $.ajax({
-        url: 'https://suggest.taobao.com/sug?q=' + kw,
+        url: 'https://suggest.taobao.com/sug?q=' + encodeURIComponent(kw),
         dataType: 'jsonp',
         success: function (res) {
           renderSuggestList(res)
         }
       })
     }
+
     //定义渲染模板结构的函数
-    function renderSuggestList (res) {
+    function renderSuggestList(res) {
       //如果没有需要渲染的数据则return
-      if (res.length <= 0){
-        return $(".suggest-list").empty().hide()
+      if (!res || !Array.isArray(res.result) || res.result.length <= 0) {
+        closeSuggestList(true)
+        announceStatus('无搜索建议')
+        return
       }
       //渲染模板结构
-      var htmlStr = template('tpl-suggestList',res)
-      $(".suggest-list").html(htmlStr).show()
-      var k = $('.ipt').val().trim()
-      huancun[k] = res
+      var htmlStr = template('tpl-suggestList', res)
+      $suggestList.html(htmlStr).show()
+      activeIndex = -1
+      $ipt.attr({
+        'aria-expanded': 'true',
+        'aria-activedescendant': ''
+      })
+      announceStatus('共找到 ' + res.result.length + ' 条搜索建议')
+      var k = $ipt.val().trim()
+      if (k) {
+        huancun[k] = res
+      }
     }
   </script>
 </body>

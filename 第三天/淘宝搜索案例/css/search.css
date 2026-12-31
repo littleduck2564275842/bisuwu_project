@@ -14,28 +14,46 @@
 .tabs {
   display: flex;
 }
-.tabs > div {
-  width: 55px;
-  height: 23px;
-  line-height: 23px;
+.tabs > [role="tab"] {
+  appearance: none;
+  -webkit-appearance: none;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  min-width: 55px;
+  min-height: 24px;
+  line-height: 24px;
   text-align: center;
   cursor: pointer;
 }
 
-.tabs > div:hover {
+.tabs > [role="tab"]:hover {
   text-decoration: underline;
   color: #ff5700;
 }
 
+.tabs > [role="tab"].tab-active,
 .tab-active {
   background-color: #ff5700;
   font-weight: bold;
   color: white;
 }
 
+.tabs > [role="tab"].tab-active:hover,
 .tabs > .tab-active:hover {
   color: white;
   text-decoration: none;
+}
+
+.tabs > [role="tab"]:focus-visible,
+.search-box .ipt:focus-visible,
+.btnSearch:focus-visible {
+  outline: 2px solid #005fcc;
+  outline-offset: 2px;
 }
 
 .search-box {
@@ -72,6 +90,21 @@
 .btnSearch:hover {
   opacity: 0.9;
 }
-.suggest-item:hover {
-  background-color: rgba(0,0,0,.5);
+
+.suggest-item:hover,
+.suggest-item.suggest-item-active,
+.suggest-item[aria-selected="true"] {
+  background-color: rgba(0, 0, 0, 0.12);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
